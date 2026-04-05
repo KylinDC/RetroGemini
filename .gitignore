@@ -18,6 +18,7 @@ lerna-debug.log*
 .env
 .env.local
 .env.*.local
+.dev.vars
 *.local
 
 # Database files (local development)
@@ -51,3 +52,9 @@ test-results/
 playwright-report/
 blob-report/
 playwright/.cache
+
+# Cloudflare local state
+.wrangler/
+
+# Cursor workspace state
+.cursor/

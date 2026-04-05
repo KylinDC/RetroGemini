@@ -5,6 +5,11 @@ All notable changes to RetroGemini will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 Version follows `X.Y` format where X increments for new features and Y for bug fixes.
 
+## [15.0] - 2026-03-27
+
+### Added
+- Deploy-ready Cloudflare Workers migration scaffold with static asset serving, Worker API routes, Durable Object real-time sessions, D1/R2/KV service layers, and updated test tooling for the new runtime model
+
 ## [14.0] - 2026-03-19
 
 ### Changed

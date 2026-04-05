@@ -22,9 +22,11 @@
   },
   "scripts": {
     "dev": "vite",
+    "dev:worker": "wrangler dev",
     "build": "vite build",
     "preview": "vite preview",
     "start": "node server.js",
+    "deploy": "npm run build && wrangler deploy",
     "docker:build": "docker build -t team-retrospective .",
     "docker:run": "docker run -p 8080:8080 team-retrospective",
     "test": "vitest run",
@@ -61,6 +63,7 @@
     "better-sqlite3": "^12.5.0",
     "express": "^5.2.1",
     "express-rate-limit": "^8.2.2",
+    "hono": "^4.12.9",
     "nodemailer": "^7.0.12",
     "pg": "^8.13.1",
     "react": "^19.2.3",
@@ -70,6 +73,7 @@
     "socket.io-client": "^4.8.2"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "^4.20260317.1",
     "@eslint/js": "^9.39.2",
     "@playwright/test": "^1.56.1",
     "@testing-library/jest-dom": "^6.6.3",
@@ -99,6 +103,7 @@
     "tailwindcss": "^3.4.17",
     "typescript": "~5.8.2",
     "vite": "^6.2.0",
-    "vitest": "^3.0.5"
+    "vitest": "^3.0.5",
+    "wrangler": "^4.77.0"
   }
 }

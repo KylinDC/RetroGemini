@@ -14,7 +14,7 @@ export default defineConfig({
     timeout: 10_000,
   },
   use: {
-    baseURL: 'http://localhost:5173',
+    baseURL: 'http://localhost:8787',
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
     video: process.env.CI ? 'on' : 'on-first-retry',
@@ -28,19 +28,10 @@ export default defineConfig({
       },
     },
   ],
-  webServer: [
-    {
-      command: 'node server.js',
-      url: 'http://localhost:3000/health',
-      reuseExistingServer: !process.env.CI,
-      timeout: 60_000,
-      env: { PORT: '3000' },
-    },
-    {
-      command: 'npx vite --port 5173',
-      url: 'http://localhost:5173',
-      reuseExistingServer: !process.env.CI,
-      timeout: 60_000,
-    },
-  ],
+  webServer: {
+    command: 'npm run build && npx wrangler dev --port 8787 --local',
+    url: 'http://localhost:8787/health',
+    reuseExistingServer: !process.env.CI,
+    timeout: 180_000,
+  },
 });

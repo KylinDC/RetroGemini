@@ -1,4 +1,3 @@
-import { io, Socket } from 'socket.io-client';
 import { RetroSession, HealthCheckSession } from '../types';
 
 type SyncedSession = RetroSession | HealthCheckSession;
@@ -7,7 +6,10 @@ type MemberEventCallback = (data: { userId: string; userName: string }) => void;
 type RosterEventCallback = (data: { id: string; name: string }[]) => void;
 
 class SyncService {
-  private socket: Socket | null = null;
+  private socket: WebSocket | null = null;
+  private isSocketConnected = false;
+  private reconnectAttempts = 0;
+  private reconnectTimer: number | null = null;
   private sessionUpdateCallbacks: SessionUpdateCallback[] = [];
   private memberJoinedCallbacks: MemberEventCallback[] = [];
   private memberLeftCallbacks: MemberEventCallback[] = [];
@@ -20,7 +22,7 @@ class SyncService {
   private queuedSession: SyncedSession | null = null;
 
   connect(): Promise<void> {
-    if (this.socket?.connected) {
+    if (this.isSocketConnected) {
       return Promise.resolve();
     }
 
@@ -28,33 +30,31 @@ class SyncService {
       return this.connectionPromise;
     }
 
-    // Connect to the sync server (supports separate dev server on port 3000)
     const envUrl = (import.meta as any)?.env?.VITE_SYNC_SERVER_URL as string | undefined;
-    const isViteDev = window.location.port === '5173';
-    const url = envUrl || (isViteDev ? 'http://localhost:3000' : window.location.origin);
+    const baseUrl = envUrl || window.location.origin;
+    const wsBase = baseUrl.replace(/^http/, 'ws').replace(/\/+$/, '');
+    const url = this.currentSessionId
+      ? `${wsBase}/ws/session/${encodeURIComponent(this.currentSessionId)}`
+      : `${wsBase}/ws/session/global`;
     console.log('[SyncService] Connecting to:', url);
 
-    this.socket = io(url, {
-      path: '/socket.io',
-      transports: ['websocket', 'polling'],
-      reconnection: true,
-      reconnectionAttempts: 10,
-      reconnectionDelay: 1000
-    });
+    this.socket = new WebSocket(url);
 
     this.connectionPromise = new Promise((resolve) => {
-      this.socket!.on('connect', () => {
-        console.log('[SyncService] Connected to sync server, socket ID:', this.socket?.id);
+      this.socket!.addEventListener('open', () => {
+        this.isSocketConnected = true;
+        this.reconnectAttempts = 0;
+        console.log('[SyncService] Connected to sync server');
 
         // Process pending join if any
         if (this.pendingJoin) {
           console.log('[SyncService] Processing pending join:', this.pendingJoin);
-          this.socket!.emit('join-session', this.pendingJoin);
+          this.sendMessage('join-session', this.pendingJoin);
           this.pendingJoin = null;
         } else if (this.currentSessionId && this.currentUserId && this.currentUserName) {
           // Auto-rejoin session after reconnection (e.g., after pod restart during rolling update)
           console.log('[SyncService] Reconnected - auto-rejoining session:', this.currentSessionId);
-          this.socket!.emit('join-session', {
+          this.sendMessage('join-session', {
             sessionId: this.currentSessionId,
             userId: this.currentUserId,
             userName: this.currentUserName
@@ -64,7 +64,7 @@ class SyncService {
         // Flush any queued session update
         if (this.queuedSession) {
           console.log('[SyncService] Flushing queued session update');
-          this.socket!.emit('update-session', this.queuedSession);
+          this.sendMessage('update-session', this.queuedSession);
           this.queuedSession = null;
         }
 
@@ -72,43 +72,67 @@ class SyncService {
       });
     });
 
-    this.socket.on('session-update', (session: SyncedSession) => {
-      console.log('[SyncService] Received session update, phase:', session.phase);
-      this.sessionUpdateCallbacks.forEach(cb => cb(session));
+    this.socket.addEventListener('message', (event) => {
+      try {
+        const parsed = JSON.parse(event.data);
+        const { type, payload } = parsed || {};
+        if (type === 'session-update') {
+          this.sessionUpdateCallbacks.forEach(cb => cb(payload as SyncedSession));
+        } else if (type === 'member-joined') {
+          this.memberJoinedCallbacks.forEach(cb => cb(payload as { userId: string; userName: string }));
+        } else if (type === 'member-left') {
+          this.memberLeftCallbacks.forEach(cb => cb(payload as { userId: string; userName: string }));
+        } else if (type === 'member-roster') {
+          this.rosterCallbacks.forEach(cb => cb(payload as { id: string; name: string }[]));
+        }
+      } catch (error) {
+        console.error('[SyncService] Invalid message payload:', error);
+      }
     });
 
-    this.socket.on('member-joined', (data: { userId: string; userName: string }) => {
-      console.log('[SyncService] Member joined:', data.userName);
-      this.memberJoinedCallbacks.forEach(cb => cb(data));
-    });
-
-    this.socket.on('member-left', (data: { userId: string; userName: string }) => {
-      console.log('[SyncService] Member left:', data.userName);
-      this.memberLeftCallbacks.forEach(cb => cb(data));
-    });
-
-    this.socket.on('member-roster', (data: { id: string; name: string }[]) => {
-      console.log('[SyncService] Roster update:', data.map(d => d.name).join(', '));
-      this.rosterCallbacks.forEach(cb => cb(data));
-    });
-
-    this.socket.on('disconnect', () => {
+    this.socket.addEventListener('close', () => {
       console.log('[SyncService] Disconnected from sync server');
+      this.isSocketConnected = false;
       this.connectionPromise = null;
+      this.scheduleReconnect();
     });
 
-    this.socket.on('connect_error', (error) => {
+    this.socket.addEventListener('error', (error) => {
       console.error('[SyncService] Connection error:', error);
     });
 
     return this.connectionPromise;
   }
 
+  private sendMessage(type: string, payload?: unknown) {
+    if (!this.socket || this.socket.readyState !== WebSocket.OPEN) return;
+    this.socket.send(JSON.stringify({ type, payload }));
+  }
+
+  private scheduleReconnect() {
+    if (!this.currentSessionId) return;
+    if (this.reconnectAttempts >= 10) return;
+    if (this.reconnectTimer) {
+      window.clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    const delay = Math.min(1000 * 2 ** this.reconnectAttempts, 15000);
+    this.reconnectAttempts += 1;
+    this.reconnectTimer = window.setTimeout(() => {
+      this.connect();
+    }, delay);
+  }
+
   disconnect() {
     if (this.socket) {
-      this.socket.disconnect();
+      this.socket.close();
       this.socket = null;
       this.connectionPromise = null;
+      this.isSocketConnected = false;
+    }
+    if (this.reconnectTimer) {
+      window.clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
     }
   }
 
@@ -123,9 +147,9 @@ class SyncService {
 
     const joinData = { sessionId, userId, userName };
 
-    if (this.socket?.connected) {
+    if (this.isSocketConnected) {
       console.log('[SyncService] Emitting join-session:', joinData);
-      this.socket.emit('join-session', joinData);
+      this.sendMessage('join-session', joinData);
       return;
     }
 
@@ -139,8 +163,8 @@ class SyncService {
     const sessionId = this.currentSessionId;
     if (!sessionId) return;
 
-    if (this.socket?.connected) {
-      this.socket.emit('leave-session', { sessionId });
+    if (this.isSocketConnected) {
+      this.sendMessage('leave-session', { sessionId });
     }
 
     if (this.pendingJoin?.sessionId === sessionId) {
@@ -154,7 +178,7 @@ class SyncService {
 
   updateSession(session: SyncedSession) {
     // If not connected yet, queue the latest session and ensure a connection attempt
-    if (!this.socket?.connected) {
+    if (!this.isSocketConnected) {
       console.warn('[SyncService] Cannot update session - not connected. Queuing update.');
       this.queuedSession = session;
       this.connect();
@@ -163,7 +187,7 @@ class SyncService {
 
     console.log('[SyncService] Broadcasting session update, phase:', session.phase);
     this.queuedSession = null;
-    this.socket.emit('update-session', session);
+    this.sendMessage('update-session', session);
   }
 
   onSessionUpdate(callback: SessionUpdateCallback) {
@@ -195,7 +219,7 @@ class SyncService {
   }
 
   isConnected() {
-    return this.socket?.connected || false;
+    return this.isSocketConnected;
   }
 
   getCurrentSessionId() {

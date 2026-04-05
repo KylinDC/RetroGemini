@@ -13,6 +13,7 @@ export default defineConfig({
       reporter: ['text', 'json', 'html', 'lcov'],
       include: [
         'services/**/*.ts',
+        'worker/**/*.ts',
       ],
       exclude: [
         'node_modules/',

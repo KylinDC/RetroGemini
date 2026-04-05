@@ -1,0 +1,48 @@
+{
+  "name": "retrogemini",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-03-27",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "retrogemini",
+      "database_id": "0aac4bcf-8ef3-49cf-8507-e0bf901921f7"
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "SESSION_ROOM",
+        "class_name": "SessionRoom"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["SessionRoom"]
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "BACKUPS",
+      "bucket_name": "retrogemini-backups"
+    }
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "LOGS",
+      "id": "8908b9c76d4b43a6a10104026a164b09"
+    }
+  ],
+  "preview_urls": true,
+  "triggers": {
+    "crons": ["0 0 * * *"]
+  }
+}

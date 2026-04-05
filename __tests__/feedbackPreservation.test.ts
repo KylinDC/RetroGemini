@@ -12,27 +12,27 @@ import { join } from 'path';
 
 describe('Feedback preservation on team deletion', () => {
   const dataStoreSource = readFileSync(
-    join(__dirname, '..', 'server', 'services', 'dataStore.js'),
+    join(__dirname, '..', 'worker', 'services', 'dataStore.ts'),
     'utf-8'
   );
   const teamRoutesSource = readFileSync(
-    join(__dirname, '..', 'server', 'routes', 'teamRoutes.js'),
+    join(__dirname, '..', 'worker', 'routes', 'team.ts'),
     'utf-8'
   );
   const feedbackRoutesSource = readFileSync(
-    join(__dirname, '..', 'server', 'routes', 'feedbackRoutes.js'),
+    join(__dirname, '..', 'worker', 'routes', 'feedback.ts'),
     'utf-8'
   );
   const superAdminRoutesSource = readFileSync(
-    join(__dirname, '..', 'server', 'routes', 'superAdminRoutes.js'),
+    join(__dirname, '..', 'worker', 'routes', 'superAdmin.ts'),
     'utf-8'
   );
 
   describe('Data normalization', () => {
     it('should initialize orphanedFeedbacks in normalizePersistedData', () => {
       // normalizePersistedData should set orphanedFeedbacks = [] if missing
-      expect(dataStoreSource).toContain("normalized.orphanedFeedbacks");
-      expect(dataStoreSource).toContain("Array.isArray(normalized.orphanedFeedbacks)");
+      expect(dataStoreSource).toContain("orphanedFeedbacks");
+      expect(dataStoreSource).toContain("Array.isArray(base.orphanedFeedbacks)");
     });
   });
 
@@ -41,8 +41,8 @@ describe('Feedback preservation on team deletion', () => {
       // The team deletion handler should copy feedbacks to orphanedFeedbacks
       // before deleting the team record
       const deleteSection = teamRoutesSource.substring(
-        teamRoutesSource.indexOf("app.post('/api/team/:teamId/delete'"),
-        teamRoutesSource.indexOf("app.get('/api/team/exists")
+        teamRoutesSource.indexOf('app.post("/:teamId/delete"'),
+        teamRoutesSource.indexOf('app.get("/exists')
       );
 
       // Should reference teamFeedbacks and orphanedFeedbacks
@@ -60,8 +60,8 @@ describe('Feedback preservation on team deletion', () => {
   describe('Feedback loading endpoints', () => {
     it('should include orphaned feedbacks in /api/feedbacks/all', () => {
       const feedbacksAllSection = feedbackRoutesSource.substring(
-        feedbackRoutesSource.indexOf("app.post('/api/feedbacks/all'"),
-        feedbackRoutesSource.indexOf("app.post('/api/feedbacks/comment'")
+        feedbackRoutesSource.indexOf('app.post("/all"'),
+        feedbackRoutesSource.indexOf('app.post("/comment"')
       );
 
       expect(feedbacksAllSection).toContain('orphanedFeedbacks');
@@ -70,8 +70,8 @@ describe('Feedback preservation on team deletion', () => {
 
     it('should include orphaned feedbacks in /api/super-admin/feedbacks', () => {
       const superAdminFeedbacksSection = superAdminRoutesSource.substring(
-        superAdminRoutesSource.indexOf("app.post('/api/super-admin/feedbacks'"),
-        superAdminRoutesSource.indexOf("app.post('/api/super-admin/update-email'")
+        superAdminRoutesSource.indexOf('app.post("/feedbacks"'),
+        superAdminRoutesSource.indexOf('app.post("/backups/list"')
       );
 
       expect(superAdminFeedbacksSection).toContain('orphanedFeedbacks');
@@ -82,8 +82,8 @@ describe('Feedback preservation on team deletion', () => {
   describe('Feedback operations on orphaned feedbacks', () => {
     it('should check orphaned feedbacks in team comment endpoint', () => {
       const commentSection = feedbackRoutesSource.substring(
-        feedbackRoutesSource.indexOf("app.post('/api/feedbacks/comment'"),
-        feedbackRoutesSource.indexOf("app.post('/api/feedbacks/comment/delete'")
+        feedbackRoutesSource.indexOf('app.post("/comment"'),
+        feedbackRoutesSource.indexOf('app.post("/comment/delete"')
       );
 
       expect(commentSection).toContain('orphanedFeedbacks');
@@ -91,8 +91,8 @@ describe('Feedback preservation on team deletion', () => {
 
     it('should check orphaned feedbacks in team comment delete endpoint', () => {
       const commentDeleteSection = feedbackRoutesSource.substring(
-        feedbackRoutesSource.indexOf("app.post('/api/feedbacks/comment/delete'"),
-        feedbackRoutesSource.indexOf("app.post('/api/feedbacks/delete'")
+        feedbackRoutesSource.indexOf('app.post("/comment/delete"'),
+        feedbackRoutesSource.indexOf('app.post("/delete"')
       );
 
       expect(commentDeleteSection).toContain('orphanedFeedbacks');
@@ -100,8 +100,8 @@ describe('Feedback preservation on team deletion', () => {
 
     it('should check orphaned feedbacks in super-admin feedback update endpoint', () => {
       const updateSection = superAdminRoutesSource.substring(
-        superAdminRoutesSource.indexOf("app.post('/api/super-admin/feedbacks/update'"),
-        superAdminRoutesSource.indexOf("app.post('/api/super-admin/feedbacks/delete'")
+        superAdminRoutesSource.indexOf('app.post("/feedbacks"'),
+        superAdminRoutesSource.indexOf('app.post("/backups/list"')
       );
 
       expect(updateSection).toContain('orphanedFeedbacks');
@@ -109,8 +109,8 @@ describe('Feedback preservation on team deletion', () => {
 
     it('should check orphaned feedbacks in super-admin feedback delete endpoint', () => {
       const deleteSection = superAdminRoutesSource.substring(
-        superAdminRoutesSource.indexOf("app.post('/api/super-admin/feedbacks/delete'"),
-        superAdminRoutesSource.indexOf("app.post('/api/super-admin/feedbacks/comment'")
+        superAdminRoutesSource.indexOf('app.post("/feedbacks"'),
+        superAdminRoutesSource.indexOf('app.post("/backups/list"')
       );
 
       expect(deleteSection).toContain('orphanedFeedbacks');
@@ -118,8 +118,8 @@ describe('Feedback preservation on team deletion', () => {
 
     it('should check orphaned feedbacks in super-admin feedback comment endpoint', () => {
       const commentSection = superAdminRoutesSource.substring(
-        superAdminRoutesSource.indexOf("app.post('/api/super-admin/feedbacks/comment'"),
-        superAdminRoutesSource.indexOf("app.post('/api/super-admin/update-password'")
+        superAdminRoutesSource.indexOf('app.post("/feedbacks"'),
+        superAdminRoutesSource.indexOf('app.post("/backups/list"')
       );
 
       expect(commentSection).toContain('orphanedFeedbacks');

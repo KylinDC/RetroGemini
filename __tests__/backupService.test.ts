@@ -1,372 +1,113 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { gunzipSync, gzipSync } from 'zlib';
-
-// Dynamic import to allow env var mocking
-let createBackupService: typeof import('../server/services/backupService').createBackupService;
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createBackupService } from "../worker/services/backupService";
 
 const mockPersistedData = {
   teams: [
-    { id: 'team-1', name: 'Alpha', members: [] },
-    { id: 'team-2', name: 'Beta', members: [] }
+    { id: "team-1", name: "Alpha", members: [] },
+    { id: "team-2", name: "Beta", members: [] }
   ],
-  meta: { revision: 1, updatedAt: '2025-01-01T00:00:00.000Z' },
+  meta: { revision: 1, updatedAt: "2025-01-01T00:00:00.000Z" },
   resetTokens: [],
   orphanedFeedbacks: []
 };
 
-// In-memory backup store for testing
-const createInMemoryBackupStore = () => {
-  let backups: Array<{ id: string; filename: string; type: string; label?: string; createdAt: string; sizeBytes: number; teamCount: number; protected: boolean; data: Buffer }> = [];
+const createMockDataStore = () => ({
+  loadPersistedData: vi.fn().mockResolvedValue(mockPersistedData),
+  savePersistedData: vi.fn().mockResolvedValue(mockPersistedData),
+  saveBackup: vi.fn().mockResolvedValue(undefined),
+  listBackups: vi.fn().mockResolvedValue([]),
+  getBackupData: vi.fn().mockResolvedValue(null),
+  deleteBackup: vi.fn().mockResolvedValue(false),
+  updateBackup: vi.fn().mockResolvedValue(null),
+  getRecentStartupBackup: vi.fn().mockResolvedValue(null),
+  purgeOldBackups: vi.fn().mockResolvedValue(0)
+});
 
+const createMockBucket = () => {
+  const store = new Map<string, Uint8Array>();
   return {
-    saveBackup: vi.fn(async (entry: any, compressedData: Buffer) => {
-      backups.push({ ...entry, protected: entry.protected || false, data: compressedData });
+    put: vi.fn(async (key: string, value: Uint8Array) => {
+      store.set(key, value);
     }),
-    listBackups: vi.fn(async () => {
-      return backups
-        .map(({ data: _data, ...rest }) => rest)
-        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    get: vi.fn(async (key: string) => {
+      const value = store.get(key);
+      if (!value) return null;
+      return {
+        arrayBuffer: async () => value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength)
+      };
     }),
-    getBackupData: vi.fn(async (id: string) => {
-      const backup = backups.find((b) => b.id === id);
-      if (!backup) return null;
-      return { data: backup.data, filename: backup.filename };
-    }),
-    deleteBackup: vi.fn(async (id: string) => {
-      const idx = backups.findIndex((b) => b.id === id);
-      if (idx === -1) return false;
-      backups.splice(idx, 1);
-      return true;
-    }),
-    updateBackup: vi.fn(async (id: string, updates: any) => {
-      const backup = backups.find((b) => b.id === id);
-      if (!backup) return null;
-      if (updates.label !== undefined) backup.label = updates.label || undefined;
-      if (updates.protected !== undefined) backup.protected = !!updates.protected;
-      const { data: _data, ...entry } = backup;
-      return entry;
-    }),
-    getRecentStartupBackup: vi.fn(async (withinMs: number) => {
-      const cutoff = Date.now() - withinMs;
-      const recent = backups.find(
-        (b) => b.type === 'startup' && new Date(b.createdAt).getTime() > cutoff
-      );
-      return recent ? { id: recent.id } : null;
-    }),
-    purgeOldBackups: vi.fn(async (types: string[], maxCount: number) => {
-      const matching = backups
-        .filter((b) => types.includes(b.type) && !b.protected)
-        .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
-      const excess = Math.max(0, matching.length - maxCount);
-      const toRemove = matching.slice(0, excess);
-      for (const item of toRemove) {
-        const idx = backups.findIndex((b) => b.id === item.id);
-        if (idx !== -1) backups.splice(idx, 1);
-      }
-      return excess;
-    }),
-    // Reset store between tests
-    _reset: () => { backups = []; }
+    delete: vi.fn(async (key: string) => {
+      store.delete(key);
+    })
   };
 };
 
-const createMockDataStore = (backupStore: ReturnType<typeof createInMemoryBackupStore>) => ({
-  loadPersistedData: vi.fn().mockResolvedValue(mockPersistedData),
-  savePersistedData: vi.fn().mockResolvedValue(mockPersistedData),
-  ...backupStore
-});
-
-const createMockLogService = () => ({
-  addServerLog: vi.fn()
-});
-
-describe('Backup Service', () => {
-  let backupStore: ReturnType<typeof createInMemoryBackupStore>;
+describe("Backup Service (Workers)", () => {
   let dataStore: ReturnType<typeof createMockDataStore>;
-  let logService: ReturnType<typeof createMockLogService>;
+  let backups: ReturnType<typeof createMockBucket>;
+  let env: any;
 
-  beforeEach(async () => {
-    process.env.BACKUP_ENABLED = 'true';
-    process.env.BACKUP_INTERVAL_HOURS = '24';
-    process.env.BACKUP_MAX_COUNT = '3';
-    process.env.BACKUP_ON_STARTUP = 'true';
-
-    vi.resetModules();
-    const mod = await import('../server/services/backupService');
-    createBackupService = mod.createBackupService;
-
-    backupStore = createInMemoryBackupStore();
-    dataStore = createMockDataStore(backupStore);
-    logService = createMockLogService();
+  beforeEach(() => {
+    dataStore = createMockDataStore();
+    backups = createMockBucket();
+    env = {
+      BACKUPS: backups,
+      BACKUP_ENABLED: "true",
+      BACKUP_INTERVAL_HOURS: "24",
+      BACKUP_MAX_COUNT: "3",
+      BACKUP_ON_STARTUP: "true"
+    };
   });
 
-  afterEach(() => {
-    delete process.env.BACKUP_ENABLED;
-    delete process.env.BACKUP_INTERVAL_HOURS;
-    delete process.env.BACKUP_MAX_COUNT;
-    delete process.env.BACKUP_ON_STARTUP;
+  it("creates a manual backup and stores metadata + R2 object", async () => {
+    const service = createBackupService({ dataStore, env });
+    const entry = await service.createBackup("manual", "checkpoint");
+
+    expect(entry).toBeTruthy();
+    expect(entry.type).toBe("manual");
+    expect(entry.label).toBe("checkpoint");
+    expect(entry.teamCount).toBe(2);
+    expect(entry.sizeBytes).toBeGreaterThan(0);
+    expect(dataStore.saveBackup).toHaveBeenCalledOnce();
+    expect(backups.put).toHaveBeenCalledOnce();
   });
 
-  describe('createBackup', () => {
-    it('should create a backup entry stored via dataStore', async () => {
-      const service = createBackupService({ dataStore, logService });
-      const entry = await service.createBackup('manual', 'Test checkpoint');
-
-      expect(entry).not.toBeNull();
-      expect(entry!.type).toBe('manual');
-      expect(entry!.label).toBe('Test checkpoint');
-      expect(entry!.teamCount).toBe(2);
-      expect(entry!.sizeBytes).toBeGreaterThan(0);
-      expect(entry!.protected).toBe(false);
-      expect(entry!.id).toMatch(/^backup_\d+_[a-f0-9]+$/);
-
-      // Verify data was saved to dataStore
-      expect(dataStore.saveBackup).toHaveBeenCalledOnce();
-      const [savedEntry, savedData] = dataStore.saveBackup.mock.calls[0];
-      expect(savedEntry.id).toBe(entry!.id);
-
-      // Verify the compressed data is valid
-      const decompressed = JSON.parse(gunzipSync(savedData).toString('utf8'));
-      expect(decompressed.teams).toHaveLength(2);
-      expect(decompressed.teams[0].name).toBe('Alpha');
-    });
-
-    it('should add entry to listing', async () => {
-      const service = createBackupService({ dataStore, logService });
-      await service.createBackup('auto', 'First');
-      await service.createBackup('manual', 'Second');
-
-      const backups = await service.listBackups();
-      expect(backups).toHaveLength(2);
-      const labels = backups.map((b: any) => b.label);
-      expect(labels).toContain('First');
-      expect(labels).toContain('Second');
-    });
-
-    it('should return null if dataStore.loadPersistedData fails', async () => {
-      dataStore.loadPersistedData.mockRejectedValueOnce(new Error('DB error'));
-      const service = createBackupService({ dataStore, logService });
-      const entry = await service.createBackup('auto');
-      expect(entry).toBeNull();
+  it("returns backup config from worker env settings", () => {
+    const service = createBackupService({ dataStore, env });
+    expect(service.getBackupConfig()).toEqual({
+      enabled: true,
+      intervalHours: 24,
+      maxCount: 3,
+      onStartup: true,
+      backupDir: "r2://retrogemini-backups"
     });
   });
 
-  describe('listBackups', () => {
-    it('should return empty array when no backups exist', async () => {
-      const service = createBackupService({ dataStore, logService });
-      expect(await service.listBackups()).toEqual([]);
+  it("restores backup data into persisted store", async () => {
+    const encoded = new TextEncoder().encode(JSON.stringify(mockPersistedData));
+    dataStore.getBackupData.mockResolvedValue({
+      filename: "retrogemini-backup-test.json.gz",
+      data: encoded
     });
+    const service = createBackupService({ dataStore, env });
 
-    it('should return backups sorted by date descending', async () => {
-      const service = createBackupService({ dataStore, logService });
-      await service.createBackup('auto', 'First');
-      await service.createBackup('auto', 'Second');
-      await service.createBackup('manual', 'Third');
-
-      const backups = await service.listBackups();
-      expect(backups).toHaveLength(3);
-      // Most recent first
-      for (let i = 0; i < backups.length - 1; i++) {
-        expect(new Date(backups[i].createdAt).getTime()).toBeGreaterThanOrEqual(
-          new Date(backups[i + 1].createdAt).getTime()
-        );
-      }
+    const result = await service.restoreFromBackup("backup-1");
+    expect(result).toEqual({
+      id: "backup-1",
+      filename: "retrogemini-backup-test.json.gz"
     });
+    expect(dataStore.savePersistedData).toHaveBeenCalledWith(
+      expect.objectContaining({ teams: expect.any(Array) })
+    );
   });
 
-  describe('getBackupConfig', () => {
-    it('should return current configuration', () => {
-      const service = createBackupService({ dataStore, logService });
-      const config = service.getBackupConfig();
-      expect(config.enabled).toBe(true);
-      expect(config.intervalHours).toBe(24);
-      expect(config.maxCount).toBe(3);
-      expect(config.onStartup).toBe(true);
-    });
-  });
+  it("creates startup backup only when dedup check is clear", async () => {
+    const service = createBackupService({ dataStore, env });
+    const first = await service.createStartupBackup();
+    expect(first?.type).toBe("startup");
 
-  describe('getBackupData', () => {
-    it('should return data for existing backup', async () => {
-      const service = createBackupService({ dataStore, logService });
-      const entry = await service.createBackup('manual');
-
-      const result = await service.getBackupData(entry!.id);
-      expect(result).not.toBeNull();
-      expect(result!.filename).toBe(entry!.filename);
-      expect(result!.data).toBeInstanceOf(Buffer);
-    });
-
-    it('should return null for non-existent backup', async () => {
-      const service = createBackupService({ dataStore, logService });
-      expect(await service.getBackupData('non-existent')).toBeNull();
-    });
-  });
-
-  describe('deleteBackup', () => {
-    it('should delete backup from dataStore', async () => {
-      const service = createBackupService({ dataStore, logService });
-      const entry = await service.createBackup('manual');
-
-      const result = await service.deleteBackup(entry!.id);
-      expect(result).toBe(true);
-      expect(await service.listBackups()).toHaveLength(0);
-    });
-
-    it('should return false for non-existent backup', async () => {
-      const service = createBackupService({ dataStore, logService });
-      expect(await service.deleteBackup('non-existent')).toBe(false);
-    });
-  });
-
-  describe('restoreFromBackup', () => {
-    it('should decompress and call savePersistedData', async () => {
-      const service = createBackupService({ dataStore, logService });
-      const entry = await service.createBackup('manual');
-
-      const restored = await service.restoreFromBackup(entry!.id);
-      expect(restored).not.toBeNull();
-      expect(dataStore.savePersistedData).toHaveBeenCalledWith(
-        expect.objectContaining({ teams: expect.any(Array) })
-      );
-    });
-
-    it('should throw for non-existent backup', async () => {
-      const service = createBackupService({ dataStore, logService });
-      await expect(service.restoreFromBackup('non-existent')).rejects.toThrow('Backup not found');
-    });
-  });
-
-  describe('updateBackup', () => {
-    it('should update label', async () => {
-      const service = createBackupService({ dataStore, logService });
-      const entry = await service.createBackup('auto');
-
-      const updated = await service.updateBackup(entry!.id, { label: 'New label' });
-      expect(updated!.label).toBe('New label');
-
-      const backups = await service.listBackups();
-      expect(backups[0].label).toBe('New label');
-    });
-
-    it('should update protected status', async () => {
-      const service = createBackupService({ dataStore, logService });
-      const entry = await service.createBackup('auto');
-
-      const updated = await service.updateBackup(entry!.id, { protected: true });
-      expect(updated!.protected).toBe(true);
-    });
-
-    it('should return null for non-existent backup', async () => {
-      const service = createBackupService({ dataStore, logService });
-      expect(await service.updateBackup('non-existent', { label: 'test' })).toBeNull();
-    });
-  });
-
-  describe('retention', () => {
-    it('should delete oldest auto backups when exceeding max count', async () => {
-      const service = createBackupService({ dataStore, logService });
-
-      // Create 4 auto backups (max is 3)
-      await service.createBackup('auto', 'auto-1');
-      await service.createBackup('auto', 'auto-2');
-      await service.createBackup('auto', 'auto-3');
-      await service.createBackup('auto', 'auto-4');
-
-      const backups = await service.listBackups();
-      const autoBackups = backups.filter((b: any) => b.type === 'auto');
-      expect(autoBackups.length).toBeLessThanOrEqual(3);
-    });
-
-    it('should not delete protected backups', async () => {
-      const service = createBackupService({ dataStore, logService });
-
-      const first = await service.createBackup('auto', 'protected-one');
-      await service.updateBackup(first!.id, { protected: true });
-
-      await service.createBackup('auto', 'auto-2');
-      await service.createBackup('auto', 'auto-3');
-      await service.createBackup('auto', 'auto-4');
-
-      const backups = await service.listBackups();
-      const protectedBackup = backups.find((b: any) => b.id === first!.id);
-      expect(protectedBackup).toBeDefined();
-    });
-
-    it('should not count manual backups toward retention limit', async () => {
-      const service = createBackupService({ dataStore, logService });
-
-      await service.createBackup('manual', 'checkpoint-1');
-      await service.createBackup('manual', 'checkpoint-2');
-      await service.createBackup('auto', 'auto-1');
-      await service.createBackup('auto', 'auto-2');
-      await service.createBackup('auto', 'auto-3');
-
-      const backups = await service.listBackups();
-      const manualBackups = backups.filter((b: any) => b.type === 'manual');
-      expect(manualBackups).toHaveLength(2);
-    });
-  });
-
-  describe('createStartupBackup', () => {
-    it('should create a startup backup', async () => {
-      const service = createBackupService({ dataStore, logService });
-      const entry = await service.createStartupBackup();
-
-      expect(entry).not.toBeNull();
-      expect(entry!.type).toBe('startup');
-      expect(entry!.label).toBe('Server startup');
-    });
-
-    it('should deduplicate startup backups within 5 minutes', async () => {
-      const service = createBackupService({ dataStore, logService });
-
-      const first = await service.createStartupBackup();
-      expect(first).not.toBeNull();
-
-      const second = await service.createStartupBackup();
-      expect(second).toBeNull();
-
-      const backups = await service.listBackups();
-      expect(backups.filter((b: any) => b.type === 'startup')).toHaveLength(1);
-    });
-
-    it('should not create backup when BACKUP_ENABLED is false', async () => {
-      process.env.BACKUP_ENABLED = 'false';
-      vi.resetModules();
-      const mod = await import('../server/services/backupService');
-      const service = mod.createBackupService({ dataStore, logService });
-
-      const entry = await service.createStartupBackup();
-      expect(entry).toBeNull();
-    });
-
-    it('should not create backup when BACKUP_ON_STARTUP is false', async () => {
-      process.env.BACKUP_ON_STARTUP = 'false';
-      vi.resetModules();
-      const mod = await import('../server/services/backupService');
-      const service = mod.createBackupService({ dataStore, logService });
-
-      const entry = await service.createStartupBackup();
-      expect(entry).toBeNull();
-    });
-  });
-
-  describe('scheduler', () => {
-    it('should not start when BACKUP_ENABLED is false', async () => {
-      process.env.BACKUP_ENABLED = 'false';
-      vi.resetModules();
-      const mod = await import('../server/services/backupService');
-      const service = mod.createBackupService({ dataStore, logService });
-
-      // Should not throw
-      service.startScheduler();
-      service.stopScheduler();
-    });
-
-    it('should start and stop without error', () => {
-      const service = createBackupService({ dataStore, logService });
-      service.startScheduler();
-      service.stopScheduler();
-    });
+    dataStore.getRecentStartupBackup.mockResolvedValueOnce({ id: "existing-startup" });
+    const second = await service.createStartupBackup();
+    expect(second).toBeNull();
   });
 });

@@ -9,6 +9,12 @@ This document provides guidelines for AI coding assistants (Claude, ChatGPT, Gem
 - **Backend**: Express 5 + Socket.IO + SQLite/PostgreSQL
 - **Deployment**: Docker + Railway/Kubernetes/OpenShift
 
+The repository now also contains a **Cloudflare Workers migration scaffold**:
+- `worker/` (Hono routes + Durable Objects + D1/R2/KV services)
+- `wrangler.jsonc` (Workers runtime + static assets configuration)
+- `migrations/` (D1 SQL schema)
+- Super-admin routes are mirrored in `worker/routes/superAdmin.ts` and should be updated there first.
+
 ## Zero Downtime Requirements
 
 **CRITICAL**: This application is deployed on OpenShift/Kubernetes with rolling updates. Users may be in the middle of a retrospective session when deployments occur.
@@ -282,6 +288,7 @@ The application uses a **per-team KV store** architecture to eliminate write con
 | `team-index` | Maps lowercase team names to team IDs for fast login lookups |
 | `retro-meta` | Stores `resetTokens` and `orphanedFeedbacks` (non-team-specific data) |
 | `session:{sessionId}` | Real-time session state (retro or health check) |
+| `session-presence:{sessionId}` | Active WebSocket participants for live super-admin monitoring |
 | `global-settings` | Admin settings (info message, admin email, notifications) |
 
 ### Team Record Structure (`team:{teamId}`)

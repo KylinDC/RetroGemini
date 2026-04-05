@@ -143,54 +143,62 @@ const WelcomePhase: React.FC<Props> = ({
   const safetyVotes = Object.values(session.safety ?? {});
 
   return (
-    <div className="flex flex-col items-center h-full p-8 overflow-y-auto gap-16">
-      <CheckSection
-        title="Happiness Check"
-        subtitle="How are you feeling about the last sprint?"
-        emojis={HAPPINESS_EMOJIS}
-        myVote={session.happiness[currentUser.id]}
-        votes={happinessVotes}
-        voterCount={Object.keys(session.happiness).length}
-        participantsCount={participantsCount}
-        revealed={!!session.settings.revealHappiness}
-        isFacilitator={isFacilitator}
-        onVote={(score) =>
-          updateSession((draft) => {
-            draft.happiness[currentUser.id] = score;
-          })
-        }
-        onReveal={() =>
-          updateSession((draft) => {
-            draft.settings.revealHappiness = true;
-          })
-        }
-      />
+    <div className="flex flex-col items-center h-full p-8 overflow-y-auto gap-10">
+      <div className="flex flex-col lg:flex-row items-start justify-center gap-10 w-full">
+        <div className="flex-1 flex flex-col items-center min-w-0">
+          <CheckSection
+            title="Happiness Check"
+            subtitle="How are you feeling about the last sprint?"
+            emojis={HAPPINESS_EMOJIS}
+            myVote={session.happiness[currentUser.id]}
+            votes={happinessVotes}
+            voterCount={Object.keys(session.happiness).length}
+            participantsCount={participantsCount}
+            revealed={!!session.settings.revealHappiness}
+            isFacilitator={isFacilitator}
+            onVote={(score) =>
+              updateSession((draft) => {
+                draft.happiness[currentUser.id] = score;
+              })
+            }
+            onReveal={() =>
+              updateSession((draft) => {
+                draft.settings.revealHappiness = true;
+              })
+            }
+          />
+        </div>
 
-      <div className="w-full max-w-lg border-t border-slate-200" />
+        {/* Vertical divider on large screens, horizontal on small */}
+        <div className="hidden lg:block self-stretch w-px bg-slate-200" />
+        <div className="lg:hidden w-full max-w-lg border-t border-slate-200 mx-auto" />
 
-      <CheckSection
-        title="Safety Check"
-        subtitle="How psychologically safe do you feel in this team?"
-        emojis={SAFETY_EMOJIS}
-        tooltips={SAFETY_LABELS}
-        myVote={(session.safety ?? {})[currentUser.id]}
-        votes={safetyVotes}
-        voterCount={Object.keys(session.safety ?? {}).length}
-        participantsCount={participantsCount}
-        revealed={!!session.settings.revealSafety}
-        isFacilitator={isFacilitator}
-        onVote={(score) =>
-          updateSession((draft) => {
-            if (!draft.safety) draft.safety = {};
-            draft.safety[currentUser.id] = score;
-          })
-        }
-        onReveal={() =>
-          updateSession((draft) => {
-            draft.settings.revealSafety = true;
-          })
-        }
-      />
+        <div className="flex-1 flex flex-col items-center min-w-0">
+          <CheckSection
+            title="Safety Check"
+            subtitle="How psychologically safe do you feel in this team?"
+            emojis={SAFETY_EMOJIS}
+            tooltips={SAFETY_LABELS}
+            myVote={(session.safety ?? {})[currentUser.id]}
+            votes={safetyVotes}
+            voterCount={Object.keys(session.safety ?? {}).length}
+            participantsCount={participantsCount}
+            revealed={!!session.settings.revealSafety}
+            isFacilitator={isFacilitator}
+            onVote={(score) =>
+              updateSession((draft) => {
+                if (!draft.safety) draft.safety = {};
+                draft.safety[currentUser.id] = score;
+              })
+            }
+            onReveal={() =>
+              updateSession((draft) => {
+                draft.settings.revealSafety = true;
+              })
+            }
+          />
+        </div>
+      </div>
 
       {isFacilitator && (
         <button

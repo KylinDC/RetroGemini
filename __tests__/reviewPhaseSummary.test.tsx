@@ -52,6 +52,7 @@ const createSession = (overrides: Partial<RetroSession> = {}): RetroSession => (
     oneVotePerTicket: false,
     revealBrainstorm: true,
     revealHappiness: false,
+      revealSafety: false,
     revealRoti: true,
     timerSeconds: 300,
     timerRunning: false,
@@ -61,6 +62,7 @@ const createSession = (overrides: Partial<RetroSession> = {}): RetroSession => (
   groups: [],
   actions: [],
   happiness: {},
+  safety: {},
   roti: {},
   finishedUsers: [],
   ...overrides

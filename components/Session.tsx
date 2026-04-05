@@ -436,6 +436,14 @@ const Session: React.FC<Props> = ({ team, currentUser, sessionId, onExit, onTeam
           };
         }
 
+        // Preserve current user's safety vote (Welcome phase)
+        if ((prevSession.safety ?? {})[currentUser.id] !== undefined) {
+          mergedSession.safety = {
+            ...(updatedSession.safety ?? {}),
+            [currentUser.id]: (prevSession.safety ?? {})[currentUser.id]
+          };
+        }
+
         // Preserve current user's ROTI vote (Close phase)
         if (prevSession.roti[currentUser.id] !== undefined) {
           mergedSession.roti = {

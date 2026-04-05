@@ -438,6 +438,7 @@ const ensureSessionPlaceholder = (teamId: string, sessionId: string): RetroSessi
       oneVotePerTicket: false,
       revealBrainstorm: false,
       revealHappiness: false,
+      revealSafety: false,
       revealRoti: false,
       timerSeconds: 300,
       timerInitial: 300,
@@ -450,6 +451,7 @@ const ensureSessionPlaceholder = (teamId: string, sessionId: string): RetroSessi
     openActionsSnapshot: [],
     historyActionsSnapshot: [],
     happiness: {},
+    safety: {},
     roti: {},
     finishedUsers: [],
     autoFinishedUsers: [],
@@ -734,6 +736,7 @@ export const dataService = {
         oneVotePerTicket: false,
         revealBrainstorm: false,
         revealHappiness: false,
+        revealSafety: false,
         revealRoti: false,
         timerSeconds: 300, // 5 mins default
         timerInitial: 300,
@@ -746,6 +749,7 @@ export const dataService = {
       openActionsSnapshot: [],
       historyActionsSnapshot: [],
       happiness: {},
+      safety: {},
       roti: {},
       finishedUsers: [],
       autoFinishedUsers: []

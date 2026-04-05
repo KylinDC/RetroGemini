@@ -57,6 +57,7 @@ export interface RetroSettings {
   oneVotePerTicket: boolean;
   revealBrainstorm: boolean;
   revealHappiness: boolean;
+  revealSafety: boolean;
   revealRoti: boolean;
   timerSeconds: number; // Remaining time (for display, calculated locally)
   timerRunning: boolean;
@@ -88,6 +89,7 @@ export interface RetroSession {
   historyActionsSnapshot?: ActionItem[];
   reviewSummary?: string;
   happiness: Record<string, number>;
+  safety: Record<string, number>;
   roti: Record<string, number>;
   finishedUsers: string[]; // List of user IDs who clicked "I'm finished"
   autoFinishedUsers?: string[]; // Tracks which users were auto-finished due to using all votes
